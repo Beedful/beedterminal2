@@ -7,28 +7,39 @@ pub trait Command {
 
 pub struct CommandGroup {
     pub name: String,
-    pub commands: Vec<Box<dyn Command>>
+    pub command_indices: Vec<usize>,
 }
 
 impl CommandGroup {
-    pub fn new(name: &str) -> Self {
+    pub fn new(name: &str, command_indices: Vec<usize>) -> Self {
         CommandGroup {
             name: name.to_string(),
-            commands: Vec::new(),
+            command_indices,
         }
     }
 
-    pub fn add_command(&mut self, command: Box<dyn Command>) {
-        self.commands.push(command);
+    // Helper to get commands from the master list
+    #[allow(dead_code)]
+    pub fn get_commands<'a>(
+        &'a self,
+        all_commands: &'a [Box<dyn Command>],
+    ) -> Vec<&'a dyn Command> {
+        self.command_indices
+            .iter()
+            .map(|&i| &*all_commands[i])
+            .collect()
     }
-    pub fn execute(&self, input: &str) -> String {
+
+    #[allow(dead_code)]
+    pub fn execute(&self, input: &str, all_commands: &[Box<dyn Command>]) -> String {
         let args: Vec<&str> = input.split_whitespace().collect();
         if args.len() < 2 {
             return format!("Error: invalid number of arguments");
         }
 
         let command_name: &str = args[1];
-        for command in &self.commands {
+        for &idx in &self.command_indices {
+            let command = &all_commands[idx];
             if command.name() == command_name {
                 return command.execute(&args[2..].join(" "));
             }

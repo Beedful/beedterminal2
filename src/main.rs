@@ -1,42 +1,48 @@
-mod traits;
 mod commands;
+mod traits;
 
-use std::io::Write;
 use crate::traits::Command;
+use std::io::Write;
 use std::time::Instant;
 // use std::fs;
 // use crate::commands::system::*;
 // use crate::commands::utility::*;
 
 fn main() {
-    // define variables
-    let mut commands: Vec<Box<dyn Command>> = vec![]; // commands list
-    let mut command_groups: Vec<&traits::CommandGroup> = vec![]; // commands group list
-    let mut cmd_groups_foradding: Vec<&traits::CommandGroup> = vec![];
-    let beed_group: traits::CommandGroup = commands::beed::init_group();
-    let term_group: traits::CommandGroup = commands::term::init_group();
+    // 1. Collect all commands in a single Vec
+    let mut commands: Vec<Box<dyn Command>> = vec![];
+    // Add system commands
+    let system_indices = {
+        let start = commands.len();
+        let new_cmds = commands::system::commands();
+        let indices: Vec<usize> = (start..start + new_cmds.len()).collect();
+        commands.extend(new_cmds);
+        indices
+    };
+    // Add utility commands
+    let utility_indices = {
+        let start = commands.len();
+        let new_cmds = commands::utility::commands();
+        let indices: Vec<usize> = (start..start + new_cmds.len()).collect();
+        commands.extend(new_cmds);
+        indices
+    };
+    // Add beed group commands
+    let beed_start = commands.len();
+    commands.push(Box::new(commands::beed::InfoCommand));
+    let beed_indices = vec![beed_start];
+    // Add term group commands
+    let term_start = commands.len();
+    commands.push(Box::new(commands::term::ListCommand));
+    let term_indices = vec![term_start];
 
-    command_groups.push(&beed_group);
-    command_groups.push(&term_group);
-    cmd_groups_foradding.push(&beed_group);
-    cmd_groups_foradding.push(&term_group);
-
-    // add system module commmands
-    for command in commands::system::commands() {
-        commands.push(command);
-    }
-
-    // add utility module commands
-    for command in commands::utility::commands() {
-        commands.push(command); 
-    }
-
-    // add command groups' commands
-    for cmd_group in cmd_groups_foradding {
-        for cmd in &cmd_group.commands {
-            commands.push(Box::new((**cmd).clone())); // FIX: fix types problem
-        }
-    }
+    // 2. Create command groups using indices
+    let command_groups = vec![
+        traits::CommandGroup::new("beed", beed_indices),
+        traits::CommandGroup::new("term", term_indices),
+        traits::CommandGroup::new("system", system_indices),
+        traits::CommandGroup::new("utility", utility_indices),
+    ];
 
     println!("Welcome to BeedTerminal 2");
     println!("Type 'exit' to exit");
@@ -50,55 +56,63 @@ fn main() {
         std::io::stdin().read_line(&mut input).unwrap(); // read input
         let args: Vec<&str> = input.trim().split_whitespace().collect(); // take arguments
 
-        let cmd_name: &&str = args.get(0).unwrap_or(&"");
+        let cmd_name = args.get(0).unwrap_or(&"");
 
         // take exit command
         if input.trim() == "exit" {
             break;
         }
 
-        'cmd_loop: for cmd in &commands {
-            for cmd_group in &command_groups {
-                if cmd_group.commands.iter().any(|c| c.name() == *cmd_name) {
-                    break 'cmd_loop;
-                }
-            }
-
-            if let Some(group) = command_groups.iter().find(|group| group.name() == args[0]) {
-                if args.len() > 1 {
-                    let sub_command: &str = args[1];
-                    if let Some(command) = group.commands.iter().find(|c| c.name() == sub_command) {
-			            let time_start: Instant = Instant::now(); 
-			            let output: String = command.execute(&args[2..].join(" "));
+        // Try group/subcommand first
+        if let Some(group) = command_groups
+            .iter()
+            .find(|group| group.name() == *cmd_name)
+        {
+            if args.len() > 1 {
+                let sub_command = args[1];
+                for &idx in &group.command_indices {
+                    let command = &commands[idx];
+                    if command.name() == sub_command {
+                        let time_start = Instant::now();
+                        let output = command.execute(&args[2..].join(" "));
                         if output == "" {
-				            println!("{:.2?}", time_start.elapsed().as_micros());
+                            println!("{:.2?}", time_start.elapsed().as_micros());
                             print!("");
                             break;
                         }
                         println!("{}", output);
-			            let time_end: u128 = time_start.elapsed().as_micros();
-			            println!("{:.2?}", time_end);
+                        let time_end = time_start.elapsed().as_micros();
+                        println!("{:.2?}", time_end);
                         break;
                     }
-                } else {
-                    println!("Please specify a sub-command");
                 }
+            } else {
+                println!("Please specify a sub-command");
             }
+            continue;
+        }
 
+        // Try flat command list
+        let mut found = false;
+        for cmd in &commands {
             if cmd.name() == *cmd_name {
-                // check if its a subcommand of a command group
-		        let time_start_out: Instant = Instant::now();
-                let output: String = cmd.execute(&args[1..].join(" "));
+                let time_start = Instant::now();
+                let output = cmd.execute(&args[1..].join(" "));
                 if output == "" {
-			        println!("{:.2}", time_start_out.elapsed().as_micros());
+                    println!("{:.2}", time_start.elapsed().as_micros());
                     print!("");
+                    found = true;
                     break;
                 }
                 println!("{}", output);
-		        let time_end_out: u128 = time_start_out.elapsed().as_micros();
-		        println!("{:.2?}", time_end_out);
+                let time_end = time_start.elapsed().as_micros();
+                println!("{:.2?}", time_end);
+                found = true;
                 break;
             }
+        }
+        if !found && !cmd_name.is_empty() {
+            println!("Unknown command: {}", cmd_name);
         }
     }
 
